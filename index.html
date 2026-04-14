@@ -45,8 +45,6 @@ html, body { height: 100%; background: var(--bg); color: var(--text); font-famil
 #topnav h1 { font-size: 17px; font-weight: 600; flex: 1; text-align: center; }
 #btn-back { background: none; border: none; color: #fff; font-size: 22px; cursor: pointer; width: 36px; padding: 0; }
 #btn-back:not(.visible) { visibility: hidden; }
-#btn-action { background: none; border: none; color: #fff; font-size: 22px; cursor: pointer; width: 36px; padding: 0; }
-#btn-action:not(.visible) { visibility: hidden; }
 
 /* Content area */
 #content { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding-bottom: 8px; }
@@ -346,14 +344,34 @@ html, body { height: 100%; background: var(--bg); color: var(--text); font-famil
   border-radius: 50%; flex-shrink: 0;
 }
 #btn-gear:hover { color: #fff; background: rgba(255,255,255,.1); }
+
+/* Nav icon buttons (edit / delete / action) */
+#btn-nav-edit, #btn-nav-delete, #btn-action {
+  background: none; border: none; color: rgba(255,255,255,.85);
+  cursor: pointer; width: 36px; height: 36px;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 50%; flex-shrink: 0; font-size: 22px;
+}
+#btn-nav-edit:hover, #btn-nav-delete:hover, #btn-action:hover {
+  color: #fff; background: rgba(255,255,255,.1);
+}
+#btn-nav-edit:not(.visible),
+#btn-nav-delete:not(.visible),
+#btn-action:not(.visible) { display: none; }
 </style>
 </head>
 <body>
 <div id="app">
   <nav id="topnav">
     <button id="btn-back">&#8249;</button>
-    <h1 id="page-title">Jobs</h1>
-    <div style="display:flex;align-items:center;gap:2px">
+    <h1 id="page-title">Dashboard</h1>
+    <div style="display:flex;align-items:center;gap:4px">
+      <button id="btn-nav-delete" title="Delete">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4h6v2"/></svg>
+      </button>
+      <button id="btn-nav-edit" title="Edit">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+      </button>
       <button id="btn-action">&#8943;</button>
       <button id="btn-gear" title="Settings">⚙</button>
     </div>
@@ -562,15 +580,39 @@ document.getElementById('btn-back').addEventListener('click', () => {
   }
 });
 
-document.getElementById('btn-action').addEventListener('click', () => {
-  if (state.page === 'detail') {
-    if (state.tab === 'jobs') {
-      const job = state.jobs.find(j => j.jobId === state.detailId);
-      if (job) navigate('form', { formMode: 'edit', formType: 'job', formData: { ...job } });
-    } else if (state.tab === 'contacts') {
-      const c = state.contacts.find(c => c.contactId === state.detailId);
-      if (c) navigate('form', { formMode: 'edit', formType: 'contact', formData: { ...c } });
-    }
+document.getElementById('btn-nav-edit').addEventListener('click', () => {
+  if (state.page !== 'detail') return;
+  if (state.tab === 'contacts') {
+    const c = state.contacts.find(c => c.contactId === state.detailId);
+    if (c) navigate('form', { formMode: 'edit', formType: 'contact', formData: { ...c } });
+  } else if (state.tab === 'jobs') {
+    const job = state.jobs.find(j => j.jobId === state.detailId);
+    if (job) navigate('form', { formMode: 'edit', formType: 'job', formData: { ...job } });
+  }
+});
+
+document.getElementById('btn-nav-delete').addEventListener('click', () => {
+  if (state.page !== 'detail') return;
+  if (state.tab === 'contacts') {
+    confirmAction('Delete this contact?', 'This will remove them from the sheet permanently.', async () => {
+      const r = await apiPost('deleteContact', { id: state.detailId });
+      if (r.ok) {
+        state.contacts = state.contacts.filter(x => x.contactId !== state.detailId);
+        showToast('Contact deleted');
+        navigate('list');
+        state.detailId = null;
+      } else showToast('Error: ' + r.error);
+    });
+  } else if (state.tab === 'jobs') {
+    confirmAction('Delete this job?', 'This will remove it from the sheet permanently.', async () => {
+      const r = await apiPost('deleteJob', { id: state.detailId });
+      if (r.ok) {
+        state.jobs = state.jobs.filter(x => x.jobId !== state.detailId);
+        showToast('Job deleted');
+        navigate('list');
+        state.detailId = null;
+      } else showToast('Error: ' + r.error);
+    });
   }
 });
 
@@ -602,13 +644,24 @@ async function loadTabData() {
 // Master render
 // ══════════════════════════════════════════════════════════════
 function render() {
-  const back   = document.getElementById('btn-back');
-  const action = document.getElementById('btn-action');
-  const title  = document.getElementById('page-title');
+  const back      = document.getElementById('btn-back');
+  const navEdit   = document.getElementById('btn-nav-edit');
+  const navDelete = document.getElementById('btn-nav-delete');
+  const action    = document.getElementById('btn-action');
+  const title     = document.getElementById('page-title');
+
+  const isDetail   = state.page === 'detail';
+  const isContact  = state.tab  === 'contacts';
+  const isJob      = state.tab  === 'jobs';
 
   back.classList.toggle('visible', state.page !== 'list');
-  action.classList.toggle('visible', state.page === 'detail' &&
-    (state.tab === 'jobs' || state.tab === 'contacts'));
+
+  // Detail pages: show Edit + Delete icons in nav for both jobs and contacts
+  navEdit.classList.toggle('visible',   isDetail && (isJob || isContact));
+  navDelete.classList.toggle('visible', isDetail && (isJob || isContact));
+
+  // ⋯ action button no longer used — always hidden
+  action.classList.remove('visible');
 
   if (state.page === 'list') {
     title.textContent =
@@ -618,13 +671,13 @@ function render() {
     else if (state.tab === 'contacts') renderContactList();
     else                               renderDashboard();
   } else if (state.page === 'detail') {
-    if (state.tab === 'jobs')          renderJobDetail(state.detailId);
-    else if (state.tab === 'contacts') renderContactDetail(state.detailId);
+    if (isJob)     renderJobDetail(state.detailId);
+    if (isContact) renderContactDetail(state.detailId);
   } else if (state.page === 'form') {
     title.textContent =
       state.formMode === 'add' ? `Add ${cap(state.formType)}` : `Edit ${cap(state.formType)}`;
-    if (state.formType === 'job')         renderJobForm();
-    else if (state.formType === 'contact')   renderContactForm();
+    if (state.formType === 'job')              renderJobForm();
+    else if (state.formType === 'contact')     renderContactForm();
     else if (state.formType === 'interaction') renderInteractionForm();
   }
 }
@@ -757,31 +810,18 @@ async function renderJobDetail(jobId) {
     <div class="detail-section" style="margin:12px 14px">
       <div class="detail-section-header">
         Interactions (${interactions.length})
-        <button class="btn btn-sm btn-primary" id="btn-add-int">+ Add</button>
+        <button class="btn btn-primary" id="btn-add-int" style="font-size:13px;padding:7px 14px">+ Add Interaction</button>
       </div>
       ${interactions.length === 0
         ? `<div class="empty-state" style="padding:24px"><p>No interactions yet</p></div>`
         : interactions.map(i => intCard(i)).join('')}
     </div>
 
-    <div style="padding:0 14px 14px; display:flex; gap:10px;">
-      <button class="btn btn-danger btn-full" id="btn-delete-job">Delete Job</button>
-    </div>
     <div style="height:80px"></div>
   `;
 
   document.getElementById('btn-add-int').addEventListener('click', () => {
     navigate('form', { formMode: 'add', formType: 'interaction', formData: { jobId }, parentId: jobId });
-  });
-  document.getElementById('btn-delete-job').addEventListener('click', () => {
-    confirmAction('Delete this job?', 'This will remove it from the sheet permanently.', async () => {
-      const r = await apiPost('deleteJob', { id: jobId });
-      if (r.ok) {
-        state.jobs = state.jobs.filter(x => x.jobId !== jobId);
-        showToast('Job deleted');
-        navigate('list');
-      } else showToast('Error: ' + r.error);
-    });
   });
   wireIntButtons(interactions, 'job');
 }
@@ -903,31 +943,18 @@ async function renderContactDetail(contactId) {
     <div class="detail-section" style="margin:12px 14px">
       <div class="detail-section-header">
         Interactions (${interactions.length})
-        <button class="btn btn-sm btn-primary" id="btn-add-int">+ Add</button>
+        <button class="btn btn-primary" id="btn-add-int" style="font-size:13px;padding:7px 14px">+ Add Interaction</button>
       </div>
       ${interactions.length === 0
         ? `<div class="empty-state" style="padding:24px"><p>No interactions yet</p></div>`
         : interactions.map(i => intCard(i)).join('')}
     </div>
 
-    <div style="padding:0 14px 14px; display:flex; gap:10px;">
-      <button class="btn btn-danger btn-full" id="btn-delete-contact">Delete Contact</button>
-    </div>
     <div style="height:80px"></div>
   `;
 
   document.getElementById('btn-add-int').addEventListener('click', () => {
     navigate('form', { formMode: 'add', formType: 'interaction', formData: { contactId }, parentId: contactId });
-  });
-  document.getElementById('btn-delete-contact').addEventListener('click', () => {
-    confirmAction('Delete this contact?', 'This will remove them from the sheet permanently.', async () => {
-      const r = await apiPost('deleteContact', { id: contactId });
-      if (r.ok) {
-        state.contacts = state.contacts.filter(x => x.contactId !== contactId);
-        showToast('Contact deleted');
-        navigate('list');
-      } else showToast('Error: ' + r.error);
-    });
   });
   wireIntButtons(interactions, 'contact');
 }
